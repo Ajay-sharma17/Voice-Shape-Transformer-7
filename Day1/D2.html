@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Voice Controlled Shape Transformer — with Subtitles & Command List</title>
+<style>
+  :root{
+    --bg:#0b0f14; --panel:#0f1720; --muted:#9fb6d8; --accent:#6ee7ff; --text:#e6f4ff;
+  }
+  body{
+    margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
+    font-family:Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial; background:linear-gradient(180deg,#071021,#051426);
+    color:var(--text);
+  }
+  .app{
+    width:980px; max-width:calc(100vw - 24px); background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
+    border-radius:12px; padding:16px; box-shadow:0 10px 40px rgba(2,6,23,0.6); display:grid; gap:12px;
+    grid-template-columns:640px 1fr;
+  }
+  .left{display:flex;flex-direction:column;gap:12px}
+  .topRow{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  h1{margin:0;font-size:18px}
+  .controls{display:flex;gap:8px;align-items:center}
+  button{background:#0b2233;border:none;color:var(--text);padding:8px 12px;border-radius:8px;cursor:pointer}
+  .status{font-size:13px;color:var(--muted)}
+  .box{
+    width:100%; height:360px; border-radius:12px; background:#021826; border:1px solid rgba(255,255,255,0.03); display:flex;
+    justify-content:space-evenly; align-items:center; position:relative; overflow:hidden;
+  }
+  .shape{
+    width:110px; height:110px; background:#2dd4bf; border-radius:50%; transition: all 0.6s cubic-bezier(.2,.9,.3,1);
+    display:flex;align-items:center;justify-content:center; color:#021022; font-weight:700; box-shadow: 0 8px 30px rgba(0,0,0,0.5);
+  }
+  /* shape modifiers */
+  .rectangle{ border-radius:8px; width:140px; height:90px; background:#ffd166; }
+  .triangle{ width:0;height:0;border-left:55px solid transparent;border-right:55px solid transparent;border-bottom:110px solid #60a5fa;background:none;border-radius:0; }
+  .star{ width:110px;height:110px;background:none;clip-path: polygon(50% 0%,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%); background:#f472b6; }
+  .heart{ width:110px;height:100px;background:#fb7185; clip-path: path('M 75 30 A 20 20 0 0 0 25 30 A 20 20 0 0 0 75 30 L 75 80 Z'); border-radius:0; }
+  /* triangle/complex shapes need special handling in transitions */
+  .shape-placeholder { display:flex; align-items:center; justify-content:center; width:110px; height:110px; }
+
+  .right{padding-left:8px; display:flex; flex-direction:column; gap:10px}
+  .panel{background:linear-gradient(180deg, rgba(255,255,255,0.01), rgba(255,255,255,0.01)); padding:10px; border-radius:10px; border:1px solid rgba(255,255,255,0.03)}
+  .subtitle{font-size:16px; padding:8px; background:rgba(0,0,0,0.18); border-radius:8px; min-height:54px}
+  .cmdList{display:grid; grid-template-columns:1fr 1fr; gap:6px; font-size:14px}
+  .cmdItem{background:rgba(255,255,255,0.02); padding:8px; border-radius:8px}
+  .micStatus{font-weight:700;font-size:14px;color:var(--muted)}
+  .small{font-size:13px;color:var(--muted)}
+  footer{grid-column:1 / -1; color:var(--muted); font-size:13px; text-align:center}
+  @media(max-width:980px){ .app{grid-template-columns:1fr} .box{height:300px} }
+</style>
+</head>
+<body>
+  <div class="app" role="application">
+    <div class="left">
+      <div class="topRow">
+        <h1>Voice Shape Transformer</h1>
+        <div class="controls">
+          <button id="btnRequest">Request Microphone</button>
+          <button id="btnStart">Start Listening</button>
+          <button id="btnStop">Stop</button>
+        </div>
+      </div>
+
+      <div class="status" id="micStatus">Microphone: <span id="micState">not requested</span></div>
+
+      <div class="box" id="box">
+        <!-- two shapes: we will swap classes for shapes; for triangle we place a placeholder DIV -->
+        <div id="s1" class="shape" aria-label="shape 1">A</div>
+        <div id="s2" class="shape" aria-label="shape 2">B</div>
+      </div>
+
+      <div class="panel">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div class="small">Live transcript (interim + final)</div>
+          <div class="small">Voice feedback: <strong>on</strong></div>
+        </div>
+        <div class="subtitle" id="subtitle">Say a command — e.g. "red", "expand", "triangle", "star", "change to purple", "decrease"</div>
+      </div>
+    </div>
+
+    <div class="right">
+      <div class="panel">
+        <div style="font-weight:800;margin-bottom:6px">Commands I understand</div>
+        <div class="cmdList">
+          <div class="cmdItem"><strong>Colors:</strong> red, blue, green, purple, orange, yellow, pink, cyan</div>
+          <div class="cmdItem"><strong>Size:</strong> expand, increase, decrease, shrink, normal</div>
+          <div class="cmdItem"><strong>Shapes:</strong> circle / ball, rectangle, triangle, star, heart</div>
+          <div class="cmdItem"><strong>Generic:</strong> "change to ___", "make them ___"</div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div style="font-weight:800;margin-bottom:6px">Microphone status</div>
+        <div id="micInfo" class="small">Not active</div>
+      </div>
+
+      <div class="panel">
+        <div style="font-weight:800;margin-bottom:6px">Log</div>
+        <div id="log" class="small" style="height:140px; overflow:auto; background:rgba(0,0,0,0.05); padding:8px; border-radius:6px"></div>
+      </div>
+    </div>
+
+    <footer>Works best on Chrome. Use VS Code Live Server and allow microphone.</footer>
+  </div>
+
+<script>
+/* Voice Shape Transformer
+   - Asks for mic explicitly (getUserMedia)
+   - Uses Web Speech API (SpeechRecognition) with interim results
+   - Shows live subtitles and logs
+   - Supports color/size/shape commands + "change to X"
+   - Speaks back when a command executes
+*/
+
+// DOM refs
+const btnRequest = document.getElementById('btnRequest');
+const btnStart = document.getElementById('btnStart');
+const btnStop = document.getElementById('btnStop');
+const micState = document.getElementById('micState');
+const micInfo = document.getElementById('micInfo');
+const subtitle = document.getElementById('subtitle');
+const logEl = document.getElementById('log');
+const s1 = document.getElementById('s1'), s2 = document.getElementById('s2');
+const box = document.getElementById('box');
+
+let micStream = null;
+let recognition = null;
+let listening = false;
+
+// helper log
+function log(msg){
+  const t = new Date().toLocaleTimeString();
+  logEl.innerText = `[${t}] ${msg}\n` + logEl.innerText;
+}
+
+// helper speak
+function speak(text){
+  try{
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'en-US';
+    speechSynthesis.cancel(); // stop any previous
+    speechSynthesis.speak(u);
+  }catch(e){
+    console.warn('SpeechSynthesis failed', e);
+  }
+}
+
+// explicit request microphone to ensure browser popup
+btnRequest.addEventListener('click', async ()=>{
+  try{
+    micState.textContent = 'requesting...';
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    micStream = stream;
+    micState.textContent = 'granted';
+    micInfo.textContent = 'Microphone access granted. Click "Start Listening" to begin.';
+    log('Microphone permission granted.');
+  }catch(err){
+    micState.textContent = 'denied';
+    micInfo.textContent = 'Microphone permission denied or not available.';
+    log('Microphone request failed: ' + err.message);
+  }
+});
+
+// initialize SpeechRecognition (with interim results)
+function setupRecognition(){
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if(!SpeechRecognition){
+    subtitle.innerText = 'SpeechRecognition not supported in this browser. Use Chrome.';
+    log('SpeechRecognition API not available.');
+    return null;
+  }
+  const rec = new SpeechRecognition();
+  rec.lang = 'en-US';
+  rec.interimResults = true;
+  rec.continuous = true;
+
+  rec.onstart = ()=>{ listening = true; micInfo.textContent = 'Listening...'; log('Recognition started'); };
+  rec.onend = ()=>{ listening = false; micInfo.textContent = 'Stopped'; log('Recognition ended'); };
+  rec.onerror = (e)=>{ log('Recognition error: ' + (e.error || e.message)); };
+
+  rec.onresult = (evt)=>{
+    // build transcript from results (interim + final)
+    let interim = '', final = '';
+    for(let i = evt.resultIndex; i < evt.results.length; i++){
+      const res = evt.results[i];
+      if(res.isFinal) final += res[0].transcript;
+      else interim += res[0].transcript;
+    }
+    const display = (final + (interim ? ' — ' + interim : '')).trim();
+    subtitle.innerText = display || '...';
+    if(final){
+      log('Final recognized: ' + final.trim());
+      handleCommand(final.trim().toLowerCase());
+      // clear interim / final after handling
+    }
+  };
+  return rec;
+}
+
+function startListening(){
+  if(listening) return;
+  if(!micStream){
+    // try to request mic automatically if not requested earlier
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(s=>{
+      micStream = s; micState.textContent = 'granted'; micInfo.textContent = 'Microphone active';
+      startListening(); // restart flow
+    }).catch(err=>{
+      micInfo.textContent = 'Microphone not allowed';
+      log('getUserMedia error: ' + err.message);
+      subtitle.innerText = 'Microphone permission required. Click "Request Microphone" or allow the prompt.';
+    });
+    return;
+  }
+  if(!recognition) recognition = setupRecognition();
+  try{
+    recognition.start();
+    speak('Listening now. Say a command.');
+  }catch(e){
+    // some browsers will throw if start is called twice; handle by stopping then starting
+    try{ recognition.stop(); recognition.start(); }catch(err){ log('Recognition start error: ' + err.message); }
+  }
+}
+
+// stop
+function stopListening(){
+  if(recognition){ try{ recognition.stop(); }catch(e){} }
+  listening = false;
+  micInfo.textContent = 'Stopped';
+  speak('Stopped listening.');
+}
+
+// parse & run command
+let lastSpokenActionTs = 0;
+function handleCommand(cmd){
+  if(!cmd || cmd.length===0) return;
+  // for compound phrases like "change to purple" or "make them red" or "change shapes to star"
+  // first detect explicit keywords
+  const words = cmd.split(/\s+/);
+
+  // colors list (common names)
+  const colorNames = ['red','blue','green','purple','orange','yellow','pink','cyan','black','white','brown','teal','magenta','indigo','violet'];
+  // shapes list
+  const shapeNames = ['rectangle','triangle','star','circle','ball','heart','square'];
+  // size words
+  const expandWords = ['expand','increase','bigger','bloat','grow'];
+  const decreaseWords = ['decrease','shrink','smaller','reduce'];
+  const resetWords = ['normal','reset','reset size','default','original','restore'];
+
+  // 1) color commands: "red" or "make them red" or "change to red"
+  for(const col of colorNames){
+    if(cmd.includes(col)){
+      applyColor(col);
+      speakOnce(`Changed color to ${col}`);
+      return;
+    }
+  }
+
+  // 2) size commands
+  for(const w of expandWords) if(cmd.includes(w)){ applyScale(1.6); speakOnce('Expanding shapes'); return; }
+  for(const w of decreaseWords) if(cmd.includes(w)){ applyScale(0.6); speakOnce('Decreasing shapes'); return; }
+  for(const w of resetWords) if(cmd.includes(w)){ applyScale(1.0); speakOnce('Size reset'); /* continue to allow shape/color change */ }
+
+  // 3) shape commands (explicit)
+  for(const sh of shapeNames){
+    if(cmd.includes(sh)){
+      applyShape(sh);
+      speakOnce(`Changed to ${sh}`);
+      return;
+    }
+  }
+
+  // 4) generic "change to X" pattern: try to use X as color or shape
+  const m = cmd.match(/change to ([a-z0-9#\s]+)/i) || cmd.match(/make (?:them|it|the) ([a-z0-9#\s]+)/i) || cmd.match(/set (?:them|it) to ([a-z0-9#\s]+)/i);
+  if(m && m[1]){
+    const target = m[1].trim();
+    // short: if target is a color name or hex, apply color
+    if(/^#?[0-9a-f]{3,6}$/i.test(target) || colorNames.includes(target.toLowerCase())){
+      let col = target;
+      if(!col.startsWith('#') && colorNames.includes(col.toLowerCase())) col = col.toLowerCase();
+      if(!col.startsWith('#') && !isNaN(Number(col))) col = '#'+col;
+      applyColor(col);
+      speakOnce(`Changed color to ${target}`);
+      return;
+    }
+    // if target matches a shape name
+    const tshape = target.toLowerCase().split(/\s+/)[0];
+    if(shapeNames.includes(tshape)){
+      applyShape(tshape);
+      speakOnce(`Changed to ${tshape}`);
+      return;
+    }
+    // fallback: try color assignment anyway
+    applyColor(target);
+    speakOnce(`Tried to change to ${target}`);
+    return;
+  }
+
+  // If nothing matched, give helpful feedback
+  speakOnce('Sorry, I did not understand. Try saying color, shape or expand.');
+  log('Unrecognized command: ' + cmd);
+}
+
+// apply color to both shapes
+function applyColor(color){
+  // apply safe style: set both shapes backgrounds if they are simple shapes; triangles & star use backgrounds differently
+  [s1,s2].forEach(el=>{
+    // if element uses clip-path/star or triangle CSS, set background appropriately, or if triangle (border) set border color
+    if(el.classList.contains('triangle')){
+      // triangles use border-bottom color
+      el.style.borderBottomColor = color;
+      el.style.background = 'none';
+    } else if(el.classList.contains('star') || el.classList.contains('heart')){
+      el.style.background = color;
+    } else {
+      el.style.background = color;
+    }
+  });
+  log('Applied color: ' + color);
+}
+
+// apply scale to both shapes
+function applyScale(s){
+  [s1,s2].forEach(el=>{
+    el.style.transform = `scale(${s})`;
+  });
+  log('Applied scale: ' + s);
+}
+
+// apply a specific shape
+function applyShape(name){
+  // remove shape-specific classes and DOM for triangle which needs special element
+  function setToCircle(el){
+    el.className = 'shape';
+    el.style.width = '110px'; el.style.height = '110px'; el.style.borderRadius = '50%';
+    // ensure text content is present (we used A/B earlier)
+    el.innerHTML = el.dataset.label || '';
+  }
+
+  // helper to replace element with triangle markup
+  function makeTriangle(el){
+    // keep reference to parent and replace node
+    const wrapper = document.createElement('div');
+    wrapper.className = 'triangle';
+    // set size via CSS border; text not needed
+    el.replaceWith(wrapper);
+    return wrapper;
+  }
+
+  // handle each shape
+  [s1,s2].forEach((oldEl, idx)=>{
+    // we may need to replace the node if the shape needs different tag structure (triangle)
+    const parent = oldEl.parentElement;
+    let el = oldEl;
+    // if triangle requested:
+    if(name === 'triangle'){
+      // if it's already triangle keep it
+      if(!el.classList.contains('triangle')){
+        const triangle = document.createElement('div');
+        triangle.className = 'triangle';
+        triangle.dataset.label = oldEl.dataset.label || (idx===0? 'A':'B');
+        parent.replaceChild(triangle, oldEl);
+        // update references in DOM
+        if(idx===0) s1 = triangle; else s2 = triangle;
+        log('Replaced with triangle');
+      }
+    } else {
+      // for non-triangle ensure shape is a .shape element
+      if(!el.classList.contains('shape')){
+        const rect = document.createElement('div');
+        rect.className = 'shape';
+        rect.dataset.label = oldEl.dataset.label || (idx===0? 'A':'B');
+        parent.replaceChild(rect, oldEl);
+        if(idx===0) s1 = rect; else s2 = rect;
+        el = (idx===0)? s1 : s2;
+      }
+      // reset class
+      el.className = 'shape';
+      el.style.background = el.style.background || '#2dd4bf';
+      el.style.width = '110px'; el.style.height = '110px'; el.style.borderRadius = '50%';
+      el.innerHTML = el.dataset.label || (idx===0? 'A':'B');
+
+      if(name === 'rectangle' || name === 'square'){
+        el.classList.add('rectangle');
+        el.style.width = '140px'; el.style.height = '90px'; el.style.borderRadius = '10px';
+      } else if(name === 'star'){
+        // create star element by changing classes and clip-path
+        el.classList.add('star');
+        el.style.background = el.style.background || '#f472b6';
+      } else if(name === 'heart'){
+        // approximate heart using clip-path or set heart style
+        el.classList.add('heart');
+        el.style.background = el.style.background || '#fb7185';
+      } else if(name === 'circle' || name === 'ball'){
+        // keep as circle
+        el.className = 'shape';
+        el.style.borderRadius = '50%';
+      }
+      // update references if changed node
+      if(idx===0) s1 = el; else s2 = el;
+    }
+  });
+
+  log('Applied shape: ' + name);
+}
+
+// speak once per action within short time window to avoid repeats
+function speakOnce(text){
+  const now = Date.now();
+  if(now - (window._lastSpoken||0) < 900) return;
+  window._lastSpoken = now;
+  speak(text);
+}
+
+// Button handlers
+btnStart.addEventListener('click', ()=> startListening());
+btnStop.addEventListener('click', ()=> stopListening());
+
+// Auto-request mic on load? we won't force it, but update status
+window.addEventListener('load', ()=> {
+  micState.textContent = 'not requested';
+  micInfo.textContent = 'Click "Request Microphone" to allow mic, then "Start Listening".';
+  // for convenience attempt to request mic silently to prompt on some browsers
+  // but do NOT force auto prompt; keep to user gesture
+});
+
+// Ensure initial dataset labels
+s1.dataset.label = 'A'; s2.dataset.label = 'B';
+
+// Accessibility: allow click on shapes to toggle example change
+s1.addEventListener('click', ()=> { applyScale(1.2); speakOnce('Expanded'); });
+s2.addEventListener('click', ()=> { applyColor('orange'); speakOnce('Orange'); });
+
+</script>
+</body>
+</html>

@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🎉 Professional Voice Celebration + Shayari</title>
+<style>
+  body {
+    margin: 0; font-family: 'Inter', sans-serif;
+    background: linear-gradient(135deg,#0b0f14,#051426);
+    color: #e6f4ff; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; min-height: 100vh;
+    overflow: hidden;
+  }
+  h1 { text-align:center; font-size:2rem; margin-bottom:1rem; }
+  #celebrations {
+    display: flex; gap: 40px; font-size: 80px;
+    transition: all 0.5s ease-in-out;
+  }
+  .command-list {
+    display: flex; flex-wrap: wrap; gap: 10px; margin-top:20px;
+    justify-content:center;
+  }
+  .command-item {
+    background: rgba(255,255,255,0.05); padding:8px 12px; border-radius:8px;
+    transition: all 0.3s ease; font-weight:500;
+  }
+  .highlight { background: #6ee7ff; color: #021022; transform: scale(1.1); }
+  #log { margin-top:20px; padding:12px 20px; background: rgba(0,0,0,0.2);
+    border-radius:10px; min-width:300px; text-align:center; transition:all 0.3s ease; }
+  canvas { position:absolute; top:0; left:0; pointer-events:none; z-index:0; }
+  button {
+    background:#0b2233; border:none; color:#e6f4ff;
+    padding:8px 16px; border-radius:8px; margin:5px; cursor:pointer;
+    transition:all 0.3s ease;
+  }
+  button:hover { background:#065f95; }
+
+  /* Shayari styling */
+  #shayari {
+    position: absolute; top:20%; width: 80%; text-align:center;
+    font-size: 1.8rem; opacity:0; transition: opacity 1s ease, transform 1s ease;
+    color:#ffec99; text-shadow: 2px 2px 8px #000;
+  }
+</style>
+</head>
+<body>
+<h1>🎤 Voice-Controlled Celebration + Shayari</h1>
+<div id="celebrations">🎉 ✨</div>
+<div id="shayari"></div>
+<div id="log">Say a command...</div>
+
+<div class="command-list">
+  <div class="command-item">expand</div>
+  <div class="command-item">decrease</div>
+  <div class="command-item">disappear</div>
+  <div class="command-item">appear</div>
+  <div class="command-item">star</div>
+  <div class="command-item">rectangle</div>
+  <div class="command-item">heart</div>
+  <div class="command-item">celebrate</div>
+  <div class="command-item">shayari</div>
+  <div class="command-item">stop</div>
+</div>
+
+<button id="requestMic">Request Microphone</button>
+<button id="startListen">Start Listening</button>
+<button id="stopListen">Stop Listening</button>
+
+<canvas id="confetti"></canvas>
+
+<script>
+const celebrations = document.getElementById("celebrations");
+const logEl = document.getElementById("log");
+const canvas = document.getElementById("confetti");
+const ctx = canvas.getContext("2d");
+const requestBtn = document.getElementById("requestMic");
+const startBtn = document.getElementById("startListen");
+const stopBtn = document.getElementById("stopListen");
+const commandItems = document.querySelectorAll('.command-item');
+const shayariEl = document.getElementById("shayari");
+
+let size = 80;
+let micStream = null;
+let recognition = null;
+
+// Shayari array
+const shayaris = [
+  "🌙 Chandni raat mein yaad tumhari aayi,",
+  "❤️ Dil ke armaan labon tak aayi,",
+  "✨ Har khushi aapke naam kar doon,",
+  "🎶 Zindagi ki har raah pe aapko paayi."
+];
+
+// Resize canvas
+function resizeCanvas(){ canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+resizeCanvas();
+window.addEventListener("resize", resizeCanvas);
+
+// Logging helper
+function log(msg){ logEl.innerText = msg; }
+
+// Speak helper
+function speak(text){
+  const u = new SpeechSynthesisUtterance(text);
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
+
+// Highlight command
+function highlightCommand(word){
+  commandItems.forEach(c=>c.classList.remove('highlight'));
+  commandItems.forEach(c=>{ if(c.innerText===word) c.classList.add('highlight'); });
+}
+
+// Microphone request
+requestBtn.onclick = async ()=>{
+  try{
+    micStream = await navigator.mediaDevices.getUserMedia({ audio:true });
+    log("Microphone access granted ✅");
+  }catch(e){ log("Microphone denied ❌ "+e.message); }
+};
+
+// Setup speech recognition
+function setupRecognition(){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if(!SR){ log("SpeechRecognition not supported. Use Chrome."); return null; }
+  const rec = new SR();
+  rec.continuous = true; rec.interimResults = false; rec.lang="en-US";
+  rec.onstart = ()=> log("Listening... 🎤");
+  rec.onerror = (e)=> log("Recognition error: "+e.error);
+  rec.onend = ()=> log("Stopped listening");
+  rec.onresult = e=>{
+    const transcript = e.results[e.results.length-1][0].transcript.trim().toLowerCase();
+    log("You said: "+transcript);
+    handleCommand(transcript);
+  };
+  return rec;
+}
+
+// Start listening
+startBtn.onclick = ()=>{
+  if(!micStream){ log("Request mic first!"); return; }
+  if(!recognition) recognition = setupRecognition();
+  recognition.start();
+  speak("Listening now. Say a command.");
+};
+
+// Stop listening
+stopBtn.onclick = ()=>{
+  if(recognition) recognition.stop();
+  log("Stopped listening ⏹️");
+};
+
+// Handle commands
+function handleCommand(cmd){
+  const colors = ['red','blue','green','purple','orange','yellow','pink','cyan'];
+  for(const c of colors) if(cmd.includes(c)){ celebrations.style.color=c; speak(c); highlightCommand(c); return; }
+
+  if(/expand|increase|bigger|grow/.test(cmd)){ size+=30; celebrations.style.fontSize=size+'px'; speak("Expanded"); highlightCommand("expand"); return; }
+  if(/decrease|shrink|smaller/.test(cmd)){ size=Math.max(20,size-30); celebrations.style.fontSize=size+'px'; speak("Decreased"); highlightCommand("decrease"); return; }
+
+  if(/disappear|hide/.test(cmd)){ celebrations.style.opacity=0; speak("Disappeared"); highlightCommand("disappear"); return; }
+  if(/appear|show/.test(cmd)){ celebrations.style.opacity=1; speak("Appeared"); highlightCommand("appear"); return; }
+
+  if(cmd.includes("star")){ celebrations.innerHTML="⭐ 🌟"; speak("Star"); highlightCommand("star"); return; }
+  if(cmd.includes("rectangle")){ celebrations.innerHTML="▭ ▬"; speak("Rectangle"); highlightCommand("rectangle"); return; }
+  if(cmd.includes("heart")){ celebrations.innerHTML="❤️ 💖"; speak("Heart"); highlightCommand("heart"); return; }
+
+  if(cmd.includes("celebrate")){ fireConfetti(); speak("Celebrate!"); highlightCommand("celebrate"); return; }
+
+  // Shayari Mode
+  if(cmd.includes("shayari") || cmd.includes("poem")){
+    const text = shayaris[Math.floor(Math.random()*shayaris.length)];
+    showShayari(text);
+    speak("Here's a shayari");
+    highlightCommand("shayari");
+    return;
+  }
+
+  if(cmd.includes("stop")){ recognition.stop(); speak("Stopped"); highlightCommand("stop"); return; }
+
+  speak("Command not recognized");
+}
+
+// Display Shayari
+function showShayari(text){
+  shayariEl.innerText = text;
+  shayariEl.style.opacity = 1;
+  shayariEl.style.transform = 'translateY(-10px)';
+  setTimeout(()=>{
+    shayariEl.style.opacity = 0;
+    shayariEl.style.transform = 'translateY(-50px)';
+  },5000);
+}
+
+// Confetti
+let confettiPieces = [];
+function fireConfetti(){
+  confettiPieces = [];
+  for(let i=0;i<100;i++){
+    confettiPieces.push({ x:Math.random()*canvas.width, y:Math.random()*canvas.height-200, size:Math.random()*10+5, speed:Math.random()*3+2, color:`hsl(${Math.random()*360},100%,50%)` });
+  }
+  animateConfetti();
+}
+function animateConfetti(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  confettiPieces.forEach(p=>{ ctx.fillStyle=p.color; ctx.fillRect(p.x,p.y,p.size,p.size); p.y+=p.speed; });
+  confettiPieces=confettiPieces.filter(p=>p.y<canvas.height);
+  if(confettiPieces.length>0) requestAnimationFrame(animateConfetti);
+}
+</script>
+</body>
+</html>
+
